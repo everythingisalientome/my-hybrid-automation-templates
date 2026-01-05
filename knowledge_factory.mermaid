@@ -1,0 +1,22 @@
+flowchart TD
+    subgraph Inputs [Step 1: Raw Artifacts]
+        A[CSV Trace Logs] --> D[Compiler Agent<br/>LLM]
+        B[SOP Documents] --> D
+        C[Exception Guides] --> D
+    end
+
+    subgraph Processing [Step 2: Compilation & Review]
+        D -- "Maps Steps to<br/>MCP Actions" --> E[Draft Blueprint JSON]
+        E --> F{Human Reviewer<br/>Engineer/SME}
+        F -- Reject --> D
+        F -- Approve --> G[Approved Blueprint JSON]
+    end
+
+    subgraph Storage [Step 3: Dual Storage]
+        G -- Extract Metadata --> H[(Vector DB<br/>Search Index)]
+        G -- Full Content --> I[(Graph Store<br/>Versioned JSON)]
+    end
+
+    style D fill:#f9f,stroke:#333,stroke-width:2px
+    style F fill:#ffd700,stroke:#333,stroke-width:2px
+    style G fill:#90ee90,stroke:#333,stroke-width:2px

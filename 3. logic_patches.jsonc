@@ -1,0 +1,32 @@
+{
+  "job_id": "JOB-2025-VAR-99",
+  "job_context": {
+    "account_number": "123456789"
+  },
+  
+  // The Thinking Agent detected extra instructions in the user prompt
+  // Prompt: "Process this, but make sure the screen says 'Priority' before submitting."
+  "logic_patches": [
+    {
+      "target_node_id": "mainframe_review_screen", // Which node does this apply to?
+      "patch_type": "add_validation",              // What are we adding? (validation/error_handler)
+      "content": {
+        "id": "USER_ADHOC_VAL_01",
+        "check": "screen_text_contains",
+        "expected_values": ["Priority"],
+        "on_failure": "stop_workflow",
+        "message": "User requested validation failed: 'Priority' text missing."
+      }
+    },
+    {
+      "target_node_id": "submit_request",
+      "patch_type": "add_error_handler",
+      "content": {
+        "trigger": { "screen_text_contains": "System Busy" },
+        "recovery_strategy": "wait_and_retry",
+        "delay_seconds": 300,
+        "max_retries": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "job_id": "JOB-2025-X892",
+  "status": "ready_to_start",
+  
+  // 1. THE CONTEXT (The "Thinking" Part)
+  // The Thinking Agent extracted these from the user prompt & docs.
+  "job_context": {
+    "account_number": "123456789",
+    "account_type": "corporate",  // Extracted from user's terminology
+    "settlement_amount": "5000.00", // Extracted from attached PDF
+    "priority": "high",
+    "user_id": "jdoe_approved"
+  },
+
+  // 2. THE BLUEPRINT (The "Knowledge" Part)
+  // This is the Graph we designed earlier, passed through untouched.
+  "workflow_graph": {
+    "start_node": "validate_inputs",
+    "nodes": { 
+      // ... (The full nodes structure from the previous response) ...
+      "validate_inputs": { "agent": "MasterAgent", "type": "logic" },
+      "mainframe_login": { "agent": "MainframeAgent", "type": "sequence" }
+    }
+  },
+
+  // 3. THE AGENT ROSTER (The Routing Part)
+  // Tells Master Agent where to find the workers.
+  "agent_endpoints": {
+    "MainframeAgent": "http://agent-mainframe-svc:8000/execute",
+    "WebAutomationAgent": "http://agent-web-svc:8000/execute"
+  }
+}

@@ -1,0 +1,61 @@
+flowchart TD
+    %% Actors
+    User([User / Chatbot])
+    
+    %% The Agents
+    KA[Knowledge Agent<br/>Router]
+    TA[Thinking Agent<br/>Contextualizer]
+    MA[Master Agent<br/>Orchestrator]
+    
+    %% Data Stores
+    VDB[(Vector DB)]
+    GS[(Graph Store)]
+    
+    %% The Flow
+    User -- "Process Settlement for Acct 123..." --> KA
+    
+    %% Retrieval Phase
+    subgraph Discovery [Phase 1: Retrieval]
+        KA -- "1. Hybrid Search" --> VDB
+        VDB -- "2. Return Proc ID" --> KA
+        KA -- "3. Fetch JSON" --> GS
+        GS -- "Blueprint JSON" --> TA
+    end
+    
+    %% Contextualization Phase
+    subgraph Context [Phase 2: Manifest Creation]
+        User -- "Attached Docs / Excel" --> TA
+        TA -- "Extract Variables & Logic Patches" --> JM[Job Manifest JSON]
+        
+        %% HITL Loop for Missing Vars
+        JM -- "Missing Vars?" --> CheckVars{Valid?}
+        CheckVars -- No --> User
+        
+    end
+    
+    %% Execution Phase
+    subgraph Execution [Phase 3: Symbolic Execution]
+        CheckVars -- Yes --> MA
+        MA -- "Load & Patch Graph" --> EG[Execution Graph<br/>In-Memory]
+        
+        %% Dispatching to Agents
+        EG -- "Node A" --> WA[Web Agent]
+        EG -- "Node B" --> MFA[Mainframe Agent]
+        EG -- "Node C" --> DA[Desktop Agent]
+    end
+    
+    %% Phase 4: The Tooling Layer (MCP)
+    subgraph Tooling [Phase 4: MCP Tool Execution]
+        WA -- "Call Tool" --> MCP1["Web MCP Tools<br/>(cdp_client.py)"]
+        MFA -- "Call Tool" --> MCP2["Mainframe MCP Tools<br/>(HLLAPI/Tn3270)"]
+        DA -- "Call Tool" --> MCP3["Desktop MCP Tools<br/>(PyWinAuto/FlaUI)"]
+        
+        MCP1 --> Chrome[Chrome Browser]
+        MCP2 --> Attachmate[Reflection Terminal]
+        MCP3 --> LegacyApp[Thick Client App]
+    end
+
+    style TA fill:#f9f,stroke:#333,stroke-width:2px
+    style MA fill:#90ee90,stroke:#333,stroke-width:2px
+    style JM fill:#ffd700,stroke:#333,stroke-width:2px,stroke-dasharray: 5 5
+    style Tooling fill:#e1f5fe,stroke:#333,stroke-width:2px,stroke-dasharray: 5 5

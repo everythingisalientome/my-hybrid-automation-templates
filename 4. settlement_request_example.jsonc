@@ -1,0 +1,250 @@
+{
+  "procedure_id": "PROC-SETTLEMENT-HYBRID-V1",
+  "version": "1.2.0",
+  "status": "approved",
+  "effective_date": "2026-01-04",
+  "description": "End-to-end settlement request processing handling both Mainframe (Corporate) and Web (Retail) flows.",
+
+  "retrieval_metadata": {
+    "primary_intents": [
+      "create settlement request",
+      "initiate payment",
+      "transfer funds"
+    ],
+    "negative_intents": [
+      "cancel settlement",
+      "check settlement status",
+      "reverse payment"
+    ],
+    "business_domain": "payments",
+    "applicability": {
+      "application_names": [
+        "Attachmate Reflection",
+        "Chrome"
+      ],
+      "account_types": [
+        "checking",
+        "savings",
+        "corporate"
+      ],
+      "channel": [
+        "mainframe",
+        "web"
+      ]
+    },
+    "keywords": [
+      "settlement",
+      "tpx",
+      "wire",
+      "reflection"
+    ]
+  },
+
+  "global_config": {
+    "screenshot_on_fail": true,
+    "max_retries": 3,
+    "timeout_ms": 30000
+  },
+
+  "variables_schema": {
+    "required": {
+      "account_number": {
+        "type": "string",
+        "description": "10-12 digit customer account number"
+      },
+      "amount": {
+        "type": "number",
+        "description": "Total settlement amount"
+      },
+      "account_type": {
+        "type": "string",
+        "description": "Account classification: 'checking', 'savings', or 'corporate'"
+      }
+    },
+    "optional": {
+      "state": {
+        "default": "NY",
+        "description": "Two-letter US State Code"
+      }
+    }
+  },
+
+  "workflow_graph": {
+    "start_node": "validate_business_rules",
+    "nodes": {
+      "validate_business_rules": {
+        "agent": "MasterAgent",
+        "type": "logic",
+        "description": "Validates state restrictions before starting agents.",
+        "rules": [
+          {
+            "condition": "account_type == 'checking' && !['CA', 'UT'].includes(state)",
+            "action": "fail_workflow",
+            "message": "Business Rule Violation: Checking accounts are restricted to CA and UT only."
+          }
+        ],
+        "default_next_node": "route_by_account_type"
+      },
+      "route_by_account_type": {
+        "agent": "MasterAgent",
+        "type": "logic",
+        "description": "Routes corporate requests to Mainframe, others to Web Portal.",
+        "rules": [
+          {
+            "condition": "account_type == 'corporate'",
+            "next_node": "mainframe_login_sequence"
+          }
+        ],
+        "default_next_node": "web_portal_login"
+      },
+      "mainframe_login_sequence": {
+        "agent": "MainframeAgent",
+        "type": "sequence",
+        "description": "Logs into Attachmate Reflection and navigates to TPX menu.",
+        "inputs": {
+          "user": "{{user_id}}",
+          "pass": "{{password}}"
+        },
+        "steps": [
+          {
+            "action": "launch_application",
+            "value": "C:\\Program Files (x86)\\Micro Focus\\Reflection\\Attachmate.Emulation.Frame.exe"
+          },
+          {
+            "action": "wait_for_screen",
+            "value": "WELCOME"
+          },
+          {
+            "action": "type_text",
+            "value": "tpx"
+          },
+          {
+            "action": "send_keys",
+            "key": "ENTER"
+          }
+        ],
+        "error_handlers": [
+          {
+            "trigger": {
+              "error_text_contains": "Sign-On failure"
+            },
+            "recovery_strategy": "execute_steps",
+            "max_retries": 2,
+            "recovery_steps": [
+              {
+                "action": "send_keys",
+                "key": "CLEAR"
+              },
+              {
+                "action": "type_text",
+                "value": "{{user}}"
+              },
+              {
+                "action": "type_text",
+                "value": "{{pass}}"
+              },
+              {
+                "action": "send_keys",
+                "key": "ENTER"
+              }
+            ]
+          }
+        ],
+        "next_node": "mainframe_entry_form"
+      },
+      "mainframe_entry_form": {
+        "agent": "MainframeAgent",
+        "type": "sequence",
+        "description": "Enters settlement details into the Mainframe screen.",
+        "inputs": {
+          "acc": "{{account_number}}",
+          "st": "{{state}}"
+        },
+        "steps": [
+          {
+            "action": "wait_for_screen",
+            "value": "SETTLEMENT_REQ"
+          },
+          {
+            "action": "type_field",
+            "field_label": "Account Number",
+            "value": "{{acc}}"
+          },
+          {
+            "action": "type_field",
+            "field_label": "State",
+            "value": "{{st}}"
+          },
+          {
+            "action": "send_keys",
+            "key": "ENTER"
+          }
+        ],
+        "validations": [
+          {
+            "id": "V-REQ-ACCEPTED-01",
+            "check": "screen_text_contains",
+            "expected_values": [
+              "Request Accepted",
+              "Settlement Request Created"
+            ],
+            "on_failure": "throw_exception",
+            "message": "Settlement confirmation missing from screen."
+          }
+        ],
+        "next_node": "end_success"
+      },
+      "web_portal_login": {
+        "agent": "WebAutomationAgent",
+        "type": "sequence",
+        "description": "Logins to the modern web portal for retail accounts.",
+        "inputs": {
+          "url": "https://portal.bank.internal/settlements"
+        },
+        "steps": [
+          {
+            "action": "navigate",
+            "value": "{{url}}"
+          },
+          {
+            "action": "wait_for_element",
+            "xpath": "//input[@id='username']"
+          },
+          {
+            "action": "type_into",
+            "xpath": "//input[@id='username']",
+            "value": "{{user_id}}"
+          }
+        ],
+        "next_node": "end_success"
+      },
+      "end_success": {
+        "type": "terminate",
+        "status": "success"
+      }
+    }
+  },
+
+  "provenance": {
+    "compiled_on": "2026-01-04T08:00:00Z",
+    "compiler_agent_version": "v2.1",
+    "human_reviewer": "ops_lead_steve",
+    "sources": [
+      {
+        "doc_id": "Settlement_Business_Rules.pdf",
+        "version": "3.2",
+        "section_ref": "4.1 (State Restrictions)"
+      },
+      {
+        "doc_id": "Ops_Runbook_v9.pdf",
+        "version": "9.0",
+        "section_ref": "Mainframe Login Procedures"
+      },
+      {
+        "doc_id": "user_logs_2025_sample.csv",
+        "capture_date": "2025-11-23",
+        "description": "Base trace for mainframe navigation steps"
+      }
+    ]
+  }
+}

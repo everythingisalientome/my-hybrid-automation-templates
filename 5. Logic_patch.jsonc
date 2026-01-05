@@ -1,0 +1,45 @@
+{
+  "job_id": "JOB-EXCEL-OVERRIDE-001",
+  "created_at": "2026-01-04T10:00:00Z",
+  
+  // 1. Reference the Standard Procedure
+  "procedure_ref": {
+    "id": "PROC-SETTLEMENT-HYBRID-V1",
+    "version": "1.2.0"
+  },
+
+  // 2. Extracted Data (Context)
+  "job_context": {
+    "account_number": "123456789",
+    "amount": 500.00
+  },
+
+  // 3. LOGIC PATCHES (Derived from Excel)
+  "logic_patches": [
+    {
+      // Mapped from Excel Row 1: "System Busy"
+      "target_node_id": "mainframe_entry_form", // Agent inferred this node!
+      "patch_type": "add_error_handler",
+      "content": {
+        "trigger": { "error_text_contains": "System Busy" },
+        "recovery_strategy": "wait_and_retry",
+        "delay_seconds": 300,
+        "max_retries": 5
+      }
+    },
+    {
+      // Mapped from Excel Row 2: "Disk Full"
+      "target_node_id": "mainframe_login_sequence",
+      "patch_type": "add_error_handler",
+      "content": {
+        "trigger": { "error_text_contains": "Disk Full" },
+        "recovery_strategy": "execute_steps", // Custom cleanup steps
+        "max_retries": 0,
+        "recovery_steps": [
+           { "action": "send_keys", "value": "Ctrl+C" },
+           { "action": "type", "value": "cleanup_utility.exe" }
+        ]
+      }
+    }
+  ]
+}

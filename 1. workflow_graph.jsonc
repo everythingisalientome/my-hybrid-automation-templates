@@ -1,0 +1,109 @@
+{
+  "procedure_id": "SETTLEMENT_REQUEST_GRAPH_V1",
+  "global_config": {
+    "screenshot_on_fail": true,
+    "max_retries": 3
+  },
+  "workflow_graph": {
+    "start_node": "validate_inputs",
+    "nodes": {
+      
+      // --- NODE 1: LOGIC / RULES (Master Agent) ---
+      "validate_inputs": {
+        "agent": "MasterAgent",
+        "type": "logic",
+        "description": "Applies business rules before touching any system.",
+        "inputs": {
+          "state": "{{state}}",
+          "account_type": "{{account_type}}"
+        },
+        // RULE R-STATE-CHK-01 & R-STATE-NONCHK-01 from your doc embedded here
+        "rules": [
+          {
+            "id": "R-STATE-CHK-01",
+            "condition": "account_type == 'checking' && !['CA', 'UT'].includes(state)",
+            "action": "fail_workflow",
+            "message": "Checking accounts are only valid in CA or UT."
+          },
+          {
+             "id": "R-DEFAULT-TYPE",
+             "condition": "account_type == null",
+             "action": "set_variable",
+             "key": "account_type",
+             "value": "checking"
+          }
+        ],
+        "next_node": "mainframe_login"
+      },
+
+      // --- NODE 2: ACTION / RECOVERY (Mainframe Agent) ---
+      "mainframe_login": {
+        "agent": "MainframeAgent",
+        "type": "sequence",
+        "steps": [
+          { "action": "launch_application", "value": "attachmate.exe" },
+          { "action": "wait_for_screen", "value": "WELCOME" }
+        ],
+        
+        // EXCEPTION & RECOVERY (Localized)
+        "error_handlers": [
+          {
+            // Maps to "SIGNON_FAILURE" exception
+            "trigger": { "error_text_contains": "Sign-On failure" }, 
+            "recovery_strategy": "retry_node",
+            "max_retries": 2,
+            "recovery_steps": [
+               // Maps to "REC-SIGNON-01"
+              { "action": "send_keys", "keys": "CLEAR" },
+              { "action": "type", "field": "user", "value": "{{user_id}}" },
+              { "action": "type", "field": "pass", "value": "{{password}}" },
+              { "action": "send_keys", "keys": "ENTER" }
+            ]
+          }
+        ],
+        "next_node": "submit_settlement"
+      },
+
+      // --- NODE 3: ACTION / VALIDATION (Mainframe Agent) ---
+      "submit_settlement": {
+        "agent": "MainframeAgent",
+        "type": "sequence",
+        "inputs": { "acc_num": "{{account_number}}", "st": "{{state}}" },
+        "steps": [
+          { "action": "navigate_tpx", "command": "tpx" },
+          { "action": "type_field", "field": "Account Number", "value": "{{acc_num}}" },
+          { "action": "type_field", "field": "State", "value": "{{st}}" },
+          { "action": "send_keys", "keys": "ENTER" }
+        ],
+
+        // VALIDATIONS (Embedded Post-Check)
+        "validations": [
+          {
+            // Maps to "V-REQ-ACCEPTED-01"
+            "id": "V-REQ-ACCEPTED",
+            "check": "screen_text_contains",
+            "expected_values": ["Request Accepted", "Settlement Request Created"],
+            "on_failure": "throw_exception" 
+          }
+        ],
+        
+        // Custom Exception Mapping for Validation Failures
+        "error_handlers": [
+            {
+                "trigger": { "validation_failed": "V-REQ-ACCEPTED" },
+                "recovery_strategy": "goto_node",
+                "target_node": "manual_review_queue"
+            }
+        ],
+        "next_node": "success_end"
+      },
+      
+      "manual_review_queue": {
+          "agent": "WebAutomationAgent",
+          "description": "If mainframe fails, log ticket in web portal",
+          "steps": [ "..." ],
+          "next_node": "fail_end"
+      }
+    }
+  }
+}
