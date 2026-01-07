@@ -1,9 +1,9 @@
 {
-  "procedure_id": "PROC-SETTLEMENT-HYBRID-V1",
-  "version": "1.2.0",
+  "procedure_id": "PROC-SETTLEMENT-HYBRID-V2",
+  "version": "2.0.0",
   "status": "approved",
-  "effective_date": "2026-01-04",
-  "description": "End-to-end settlement request processing handling both Mainframe (Corporate) and Web (Retail) flows.",
+  "effective_date": "2026-01-07",
+  "description": "End-to-end settlement with cross-system reconciliation (Mainframe to Web).",
 
   "retrieval_metadata": {
     "primary_intents": [
@@ -13,31 +13,16 @@
     ],
     "negative_intents": [
       "cancel settlement",
-      "check settlement status",
+      "check status",
       "reverse payment"
     ],
     "business_domain": "payments",
     "applicability": {
-      "application_names": [
-        "Attachmate Reflection",
-        "Chrome"
-      ],
-      "account_types": [
-        "checking",
-        "savings",
-        "corporate"
-      ],
-      "channel": [
-        "mainframe",
-        "web"
-      ]
+      "application_names": ["Attachmate Reflection", "Chrome"],
+      "account_types": ["checking", "corporate"],
+      "channel": ["mainframe", "web"]
     },
-    "keywords": [
-      "settlement",
-      "tpx",
-      "wire",
-      "reflection"
-    ]
+    "keywords": ["settlement", "reconciliation", "wire"]
   },
 
   "global_config": {
@@ -48,23 +33,43 @@
 
   "variables_schema": {
     "required": {
-      "account_number": {
-        "type": "string",
+      "account_number": { 
+        "type": "string", 
+        "origin": "user_strict",
         "description": "10-12 digit customer account number"
       },
-      "amount": {
-        "type": "number",
-        "description": "Total settlement amount"
-      },
-      "account_type": {
-        "type": "string",
-        "description": "Account classification: 'checking', 'savings', or 'corporate'"
+      "amount": { 
+        "type": "number", 
+        "origin": "user_strict",
+        "description": "Settlement amount"
       }
     },
     "optional": {
-      "state": {
+      "state": { 
+        "type": "string", 
+        "origin": "user_strict", 
         "default": "NY",
-        "description": "Two-letter US State Code"
+        "description": "State Code (Required for logic routing)"
+      },
+      "payment_memo": { 
+        "type": "string", 
+        "origin": "user_lazy",
+        "description": "Optional memo. If required by screen, Master Agent asks User."
+      },
+      "mainframe_raw_msg": { 
+        "type": "string", 
+        "origin": "system_captured",
+        "description": "Raw text scraped from mainframe success screen."
+      },
+      "extracted_txn_id": { 
+        "type": "string", 
+        "origin": "system_captured",
+        "description": "Clean ID parsed from the raw message."
+      },
+      "web_confirmation_text": { 
+        "type": "string", 
+        "origin": "system_captured",
+        "description": "Confirmation text scraped from Web Portal."
       }
     }
   },
@@ -72,152 +77,113 @@
   "workflow_graph": {
     "start_node": "validate_business_rules",
     "nodes": {
+
+      // NODE 1: LOGIC (Master Agent)
       "validate_business_rules": {
         "agent": "MasterAgent",
         "type": "logic",
-        "description": "Validates state restrictions before starting agents.",
+        "description": "Validates business rules before starting.",
         "rules": [
           {
-            "condition": "account_type == 'checking' && !['CA', 'UT'].includes(state)",
+            "condition": "amount > 1000000",
             "action": "fail_workflow",
-            "message": "Business Rule Violation: Checking accounts are restricted to CA and UT only."
+            "message": "Amounts over 1M require manual approval."
           }
         ],
-        "default_next_node": "route_by_account_type"
+        "default_next_node": "mainframe_execution"
       },
-      "route_by_account_type": {
-        "agent": "MasterAgent",
-        "type": "logic",
-        "description": "Routes corporate requests to Mainframe, others to Web Portal.",
-        "rules": [
-          {
-            "condition": "account_type == 'corporate'",
-            "next_node": "mainframe_login_sequence"
-          }
-        ],
-        "default_next_node": "web_portal_login"
-      },
-      "mainframe_login_sequence": {
+
+      // NODE 2: ACTION (Mainframe Agent)
+      "mainframe_execution": {
         "agent": "MainframeAgent",
         "type": "sequence",
-        "description": "Logs into Attachmate Reflection and navigates to TPX menu.",
-        "inputs": {
-          "user": "{{user_id}}",
-          "pass": "{{password}}"
-        },
-        "steps": [
-          {
-            "action": "launch_application",
-            "value": "C:\\Program Files (x86)\\Micro Focus\\Reflection\\Attachmate.Emulation.Frame.exe"
-          },
-          {
-            "action": "wait_for_screen",
-            "value": "WELCOME"
-          },
-          {
-            "action": "type_text",
-            "value": "tpx"
-          },
-          {
-            "action": "send_keys",
-            "key": "ENTER"
-          }
-        ],
-        "error_handlers": [
-          {
-            "trigger": {
-              "error_text_contains": "Sign-On failure"
-            },
-            "recovery_strategy": "execute_steps",
-            "max_retries": 2,
-            "recovery_steps": [
-              {
-                "action": "send_keys",
-                "key": "CLEAR"
-              },
-              {
-                "action": "type_text",
-                "value": "{{user}}"
-              },
-              {
-                "action": "type_text",
-                "value": "{{pass}}"
-              },
-              {
-                "action": "send_keys",
-                "key": "ENTER"
-              }
-            ]
-          }
-        ],
-        "next_node": "mainframe_entry_form"
-      },
-      "mainframe_entry_form": {
-        "agent": "MainframeAgent",
-        "type": "sequence",
-        "description": "Enters settlement details into the Mainframe screen.",
-        "inputs": {
-          "acc": "{{account_number}}",
+        "description": "Submits request to Mainframe.",
+        "inputs": { 
+          "acc": "{{account_number}}", 
+          "amt": "{{amount}}",
           "st": "{{state}}"
         },
         "steps": [
-          {
-            "action": "wait_for_screen",
-            "value": "SETTLEMENT_REQ"
-          },
-          {
-            "action": "type_field",
-            "field_label": "Account Number",
-            "value": "{{acc}}"
-          },
-          {
-            "action": "type_field",
-            "field_label": "State",
-            "value": "{{st}}"
-          },
-          {
-            "action": "send_keys",
-            "key": "ENTER"
-          }
+          { "action": "launch_application", "value": "attachmate.exe" },
+          { "action": "wait_for_screen", "value": "SETTLEMENT_REQ" },
+          { "action": "type_field", "field": "Account", "value": "{{acc}}" },
+          { "action": "type_field", "field": "Amount", "value": "{{amt}}" },
+          { "action": "type_field", "field": "State", "value": "{{st}}" },
+          { "action": "send_keys", "key": "ENTER" }
         ],
+        
+        // CAPTURE: Scrape the success message
+        "outputs": {
+          "mainframe_raw_msg": "regex:Message:\\s*(.*)" 
+        },
+
         "validations": [
           {
-            "id": "V-REQ-ACCEPTED-01",
+            "id": "V-MF-SUCCESS",
             "check": "screen_text_contains",
-            "expected_values": [
-              "Request Accepted",
-              "Settlement Request Created"
-            ],
-            "on_failure": "throw_exception",
-            "message": "Settlement confirmation missing from screen."
+            "expected_values": ["Request Accepted"],
+            "on_failure": "throw_exception"
           }
         ],
-        "next_node": "end_success"
+        "next_node": "process_mainframe_data"
       },
-      "web_portal_login": {
+
+      // NODE 3: PROCESSING (Master Agent)
+      // Parse the ID so we can use it in the Web Portal
+      "process_mainframe_data": {
+        "agent": "MasterAgent",
+        "type": "processing",
+        "description": "Extracts TXN ID from Mainframe message.",
+        "operations": [
+          {
+            "action": "extract_regex",
+            "source": "{{mainframe_raw_msg}}",
+            "pattern": "TXN-(\\d+)",
+            "output_variable": "extracted_txn_id"
+          }
+        ],
+        "next_node": "web_logging"
+      },
+
+      // NODE 4: ACTION (Web Agent)
+      "web_logging": {
         "agent": "WebAutomationAgent",
         "type": "sequence",
-        "description": "Logins to the modern web portal for retail accounts.",
-        "inputs": {
-          "url": "https://portal.bank.internal/settlements"
+        "description": "Logs the Mainframe ID into the Web Portal.",
+        "inputs": { 
+          "memo_id": "{{extracted_txn_id}}",
+          "user_memo": "{{payment_memo}}" // Lazy var: might trigger HITL here
         },
         "steps": [
+          { "action": "navigate", "value": "https://portal.bank.internal/log" },
+          { "action": "type_into", "xpath": "//input[@id='ref_id']", "value": "{{memo_id}}" },
+          { "action": "type_into", "xpath": "//input[@id='notes']", "value": "{{user_memo}}" },
+          { "action": "click", "xpath": "//button[@id='save']" }
+        ],
+        // CAPTURE: Get the web confirmation to prove it matched
+        "outputs": {
+          "web_confirmation_text": "xpath://div[@id='confirmation_banner']/text()"
+        },
+        "next_node": "final_reconciliation"
+      },
+
+      // NODE 5: VERIFICATION (Master Agent)
+      // The "Double Check" ensuring data integrity across systems
+      "final_reconciliation": {
+        "agent": "MasterAgent",
+        "type": "verification",
+        "description": "Verifies that Web Portal confirmed the correct Reference ID.",
+        "checks": [
           {
-            "action": "navigate",
-            "value": "{{url}}"
-          },
-          {
-            "action": "wait_for_element",
-            "xpath": "//input[@id='username']"
-          },
-          {
-            "action": "type_into",
-            "xpath": "//input[@id='username']",
-            "value": "{{user_id}}"
+            "id": "REC-01",
+            "condition": "web_confirmation_text contains extracted_txn_id",
+            "on_fail": "fail_workflow",
+            "message": "CRITICAL: Web portal confirmation did not match Mainframe Transaction ID."
           }
         ],
         "next_node": "end_success"
       },
+
       "end_success": {
         "type": "terminate",
         "status": "success"
@@ -226,24 +192,19 @@
   },
 
   "provenance": {
-    "compiled_on": "2026-01-04T08:00:00Z",
-    "compiler_agent_version": "v2.1",
-    "human_reviewer": "ops_lead_steve",
+    "compiled_on": "2026-01-07T10:00:00Z",
+    "compiler_agent_version": "v2.2",
+    "human_reviewer": "steve_ops_lead",
     "sources": [
       {
         "doc_id": "Settlement_Business_Rules.pdf",
         "version": "3.2",
-        "section_ref": "4.1 (State Restrictions)"
+        "section_ref": "4.1"
       },
       {
-        "doc_id": "Ops_Runbook_v9.pdf",
-        "version": "9.0",
-        "section_ref": "Mainframe Login Procedures"
-      },
-      {
-        "doc_id": "user_logs_2025_sample.csv",
-        "capture_date": "2025-11-23",
-        "description": "Base trace for mainframe navigation steps"
+        "doc_id": "Reconciliation_SOP.docx",
+        "version": "1.0",
+        "section_ref": "Cross-System Validation"
       }
     ]
   }

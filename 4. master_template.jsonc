@@ -1,10 +1,11 @@
 {
   "procedure_id": "UNIQUE_PROCEDURE_ID",
-  "version": "1.0.0",
-  "status": "approved",
+  "version": "2.0.0",
+  "status": "approved", 
   "effective_date": "YYYY-MM-DD",
   "description": "A clear, human-readable summary of what this automation does.",
 
+  // 1. HYBRID SEARCH METADATA (For Knowledge Agent)
   "retrieval_metadata": {
     "primary_intents": [
       "User intent 1 (e.g., 'create user')",
@@ -15,118 +16,149 @@
     ],
     "business_domain": "finance | hr | it | ops",
     "applicability": {
-      "application_names": [
-        "List of apps involved (e.g., 'SAP', 'Chrome')"
-      ],
-      "account_types": [
-        "Specific sub-types (e.g., 'admin', 'guest')"
-      ],
-      "channel": [
-        "web",
-        "mainframe",
-        "desktop",
-        "api"
-      ]
+      "application_names": ["List of apps involved"],
+      "account_types": ["Specific sub-types"],
+      "channel": ["web", "mainframe", "desktop", "api"]
     },
-    "keywords": [
-      "search_tag_1",
-      "search_tag_2"
-    ]
+    "keywords": ["tag1", "tag2"]
   },
 
+  // 2. CONFIGURATION (For Master Agent)
   "global_config": {
     "screenshot_on_fail": true,
     "max_retries": 3,
     "timeout_ms": 30000
   },
 
+  // 3. VARIABLES SCHEMA (Contract for Thinking Agent & Master Agent)
   "variables_schema": {
     "required": {
-      "variable_name_1": {
+      "variable_name_strict": {
         "type": "string | number | boolean",
-        "description": "Description to help Thinking Agent extract this value"
+        "origin": "user_strict", 
+        "description": "CRITICAL: Thinking Agent must stop if this is missing."
       }
     },
     "optional": {
-      "variable_name_2": {
-        "default": "default_value",
-        "description": "Fallback if user does not provide"
+      "variable_name_lazy": {
+        "type": "string",
+        "origin": "user_lazy", 
+        "description": "OPTIONAL: Master Agent will pause and ask User if this is null during runtime."
+      },
+      "variable_name_captured": {
+        "type": "string",
+        "origin": "system_captured", 
+        "description": "INTERNAL: Populated by a Worker Agent's 'output' field during execution."
       }
     }
   },
 
+  // 4. THE WORKFLOW GRAPH (The Engine)
   "workflow_graph": {
-    "start_node": "node_id_of_first_step",
+    "start_node": "node_id_start",
     "nodes": {
+      
+      // TYPE A: LOGIC NODE (Routing)
       "node_id_logic_example": {
         "agent": "MasterAgent",
         "type": "logic",
-        "description": "Evaluates a condition to decide the next step.",
+        "description": "Decides flow path based on variables.",
         "rules": [
           {
-            "condition": "variable_name == 'value'",
-            "next_node": "target_node_id_if_true"
+            "condition": "variable == 'value'",
+            "next_node": "target_node_if_true"
           }
         ],
-        "default_next_node": "target_node_id_if_false"
+        "default_next_node": "target_node_if_false"
       },
+
+      // TYPE B: SEQUENCE NODE (Action)
       "node_id_sequence_example": {
-        "agent": "TargetAgentName (e.g., MainframeAgent)",
+        "agent": "TargetAgentName", 
         "type": "sequence",
-        "description": "Executes a linear list of actions.",
+        "description": "Executes actions on a specific system.",
         "inputs": {
-          "input_key": "{{variable_name_from_schema}}"
+          "input_key": "{{variable_name}}"
         },
         "steps": [
           {
-            "action": "click | type | wait | launch",
+            "action": "click | type | wait",
             "target": "xpath | coordinates | window_name",
             "value": "{{input_key}}"
           }
         ],
+        // CAPTURE: Scrapes data from the screen into the Master Agent's context
+        "outputs": {
+            "captured_var_name": "regex:Result ID: (\\d+)" 
+        },
         "validations": [
           {
-            "id": "VAL-UNIQUE-ID",
-            "check": "screen_text_contains | element_exists",
-            "expected_values": [
-              "Success Message"
-            ],
-            "on_failure": "throw_exception | retry_node"
+            "id": "VAL-001",
+            "check": "screen_text_contains",
+            "expected_values": ["Success"],
+            "on_failure": "throw_exception"
           }
         ],
         "error_handlers": [
           {
-            "trigger": {
-              "error_text_contains": "Known Error Message"
-            },
-            "recovery_strategy": "execute_steps | retry_node",
+            "trigger": { "error_text_contains": "Timeout" },
+            "recovery_strategy": "retry_node",
             "max_retries": 2,
-            "recovery_steps": [
-              {
-                "action": "press_key",
-                "value": "Escape"
-              }
-            ]
+            "recovery_steps": [ { "action": "press_key", "value": "F5" } ]
           }
         ],
-        "next_node": "next_step_node_id"
+        "next_node": "node_id_processing_example"
       },
-      "node_id_end_example": {
+
+      // TYPE C: PROCESSING NODE (Transformation)
+      "node_id_processing_example": {
+        "agent": "MasterAgent",
+        "type": "processing",
+        "description": "Transforms raw captured data.",
+        "operations": [
+          {
+            "action": "extract_regex | calculate | format_string",
+            "source": "{{captured_var_name}}",
+            "pattern": "(\\d+)", 
+            "output_variable": "cleaned_var"
+          }
+        ],
+        "next_node": "node_id_verification_example"
+      },
+
+      // TYPE D: VERIFICATION NODE (Reconciliation)
+      "node_id_verification_example": {
+        "agent": "MasterAgent",
+        "type": "verification",
+        "description": "Asserts state before completion.",
+        "checks": [
+          {
+            "id": "AUDIT-CHECK-01",
+            "condition": "cleaned_var == original_input",
+            "on_fail": "fail_workflow",
+            "message": "Data mismatch detected."
+          }
+        ],
+        "next_node": "node_id_end"
+      },
+
+      "node_id_end": {
         "type": "terminate",
-        "status": "success | failure"
+        "status": "success"
       }
     }
   },
 
+  // 5. PROVENANCE (Audit Trail)
   "provenance": {
     "compiled_on": "ISO_TIMESTAMP",
     "compiler_agent_version": "v1.0",
     "human_reviewer": "Reviewer ID",
     "sources": [
       {
-        "doc_id": "Original_File_Name.pdf",
+        "doc_id": "File.pdf",
         "version": "1.0",
-        "section_ref": "Page or Section Number"
+        "section_ref": "Page X"
       }
     ]
   }
